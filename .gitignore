@@ -1,0 +1,9 @@
+/.venv/
+/tests/
+/input/
+/output/
+__pycache__/
+*.py[cod]
+.DS_Store
+*.docx
+*.zip

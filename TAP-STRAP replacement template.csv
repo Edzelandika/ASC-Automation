@@ -1,0 +1,11 @@
+﻿label,old,new,rename_files
+Semester name and year,,,true
+Semester word,,,false
+Applying session 1: date and time,,,false
+Applying session 1: registration link,,,false
+Applying session 2: date and time,,,false
+Applying session 2: registration link,,,false
+Approving session: date and time,,,false
+Approving session: registration link,,,false
+Application opening date,,,false
+Application closing date,,,false

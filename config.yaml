@@ -1,0 +1,53 @@
+# Edit this list each semester. Changes apply throughout each Word document.
+# Matching ignores case and preserves lowercase, Title Case, and UPPERCASE.
+# Choose the source folder beside this config file. Subfolders are included.
+input_dir: "Spring 2026 Hiring"
+output_dir: "Spring 2027 Hiring"
+
+# Default output: "Spring 2026 Hiring Output" beside the source folder.
+# Uncomment to choose a different destination name:
+# output_dir: "Spring 2028 Hiring"
+
+# Skip these documents by filename, including inside subfolders.
+# Matching ignores case. Use * to match any characters; keep patterns quoted.
+ignore_files:
+  - "*Reflection*.docx"
+  - "*Retrospective*.docx"
+  - "*Communications*Plan*.docx"
+  - "*Comms*Plan*.docx"
+
+replacements:
+
+  # update with new semester terms.
+  - old: "Spring 2026"
+    new: "Spring 2027"
+    rename_files: true
+
+  # - old: "spring"
+  #   new: "summer"
+
+  # update with new critical dates
+  - old: "December 6"
+    new: "December XX"
+
+  - old: "December 16"
+    new: "December XX"
+
+  # # update with new dates of the applying sessions
+  # - old: "Sept. 22, 10 – 11 a.m."
+  #   new: "April XXX"
+
+  # - old: "Sept. 24, 11 a.m. – noon"
+  #   new: "April XXX"
+
+  # # update this with the new months of the application period.
+  # # starting month
+  # - old: "Oct."
+  #   new: "March"
+
+  # # ending month
+  # - old: "Nov."
+  #   new: "May"
+
+  # - old: "https://events.teams.microsoft.com/event/8cf96e43-d6a3-4ce1-bc80-47d436c4d650@482198bb-ae7b-4b25-8b7a-6d7f32faa083?source=copyLinkLegacyShareLinkDialog"
+  #   new: "https://www.youtube.com/"

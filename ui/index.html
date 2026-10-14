@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="updater-token" content="__TOKEN__"><title>Semester Updater</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<main>
+<h1 class="sr-only">Semester Updater</h1>
+<div id="message" role="alert" hidden></div>
+<div class="workspace">
+<aside>
+<section class="card source"><div class="section-title"><span class="step-number">01</span><h2>Documents</h2></div>
+<button id="choose-folder" class="folder-button"><span class="folder-icon">▱</span><strong>Choose folder</strong></button><input id="folder-picker" type="file" webkitdirectory multiple hidden>
+<div id="folder-info" hidden><strong id="folder-name"></strong><p id="folder-progress" aria-live="polite"></p><button id="change-folder" class="text-button">Choose another folder</button></div>
+<label class="field-label" for="output-name">Name the updated folder</label><input id="output-name" placeholder="Choose an input folder first" autocomplete="off">
+</section>
+<section class="card"><div class="section-title"><h2>Skip documents</h2></div><label class="field-label" for="ignore-patterns">Filenames or patterns</label><textarea id="ignore-patterns" rows="4" spellcheck="false"></textarea><details id="file-details"><summary>Choose individual documents <span id="file-count"></span></summary><div id="file-list"><p class="help">Choose a folder to see its documents.</p></div></details></section>
+</aside>
+<div class="right-column">
+<section class="card replacements"><div class="section-title"><span class="step-number">02</span><h2>Replacements</h2></div><div class="table-controls"><div class="presets"><button id="tap-preset" class="preset">TAP / STRAP</button><button id="blank-preset" class="preset selected">Custom updates</button></div><div class="import-controls"><button id="load-saved" class="text-button">Load saved settings</button><button id="import-table" class="secondary">Import table</button><input id="table-picker" type="file" accept=".csv,.yaml,.yml" hidden></div></div>
+<p id="preset-hint" hidden>Add text or hyperlink URLs. Use the exact old wording, including punctuation.</p>
+<div class="table-scroll"><table id="replacement-table"><thead><tr><th>Label <span>optional</span></th><th>Old text or URL</th><th>New text or URL</th><th class="rename-col">Update<br>filenames</th><th><span class="sr-only">Remove row</span></th></tr></thead><tbody id="replacement-rows"></tbody></table></div>
+<div class="table-bottom"><button id="add-row" class="text-button">＋ Add replacement</button><button id="export-table" class="text-button">Save table as CSV ↓</button></div>
+
+<details class="advanced"><summary>Matching options</summary><div class="options"><label><input type="checkbox" id="case-sensitive"> Match capitalization exactly</label><label><input type="checkbox" id="preserve-case" checked> Preserve capitalization</label><label><input type="checkbox" id="whole-word" checked> Match whole words</label></div><label for="leftover-terms" class="field-label">Additional text to flag for review</label><input id="leftover-terms" placeholder="One term per line, or use the box below" hidden><textarea id="leftover-input" rows="2" placeholder="2026&#10;September"></textarea></details>
+</section>
+<section class="card review"><div class="section-title"><span class="step-number">03</span><h2>Preview</h2><span id="preview-status" class="status-badge">Not previewed</span></div><div id="review-empty"><p>No preview yet.</p></div><div id="review-results" hidden></div></section>
+</div>
+</div>
+<footer class="action-bar"><p id="action-note">Start by choosing your document folder.</p><div><button id="preview" class="secondary" disabled>Preview changes</button><button id="generate" class="primary" disabled>Download updated folder <span>↓</span></button></div></footer>
+
+</main></body></html>
