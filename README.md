@@ -310,3 +310,15 @@ its text is cleared instead. Omit `remove_paragraphs` when it is not needed.
   reports are not a guarantee that every outdated detail was found.
 
 Tests: `python -m unittest discover -s tests -v`.
+
+## Session and hiring updates
+
+The local UI has TAP / STRAP, Hiring, and Custom updates tabs. Each tab retains its replacement rows while you switch tabs during the current visit. The Hiring preset includes semester, application dates, position start date, and application link rows.
+
+After selecting your folder and skip settings, click **Find registration links**. The app locates hyperlinks labelled **Register Here** or **Join Here**, including labels split across Word runs, and groups them by their current destination. Each group shows its surrounding session text and documents. Enter the new URL for each group; you do not need to look up or paste the old URL. All uses of the same old destination are replaced. If different sessions currently share a destination but need different new destinations, edit those documents separately. TAP / STRAP previews block download if an included registration link has not been given a different new URL. Plain text without a hyperlink is not converted into a link.
+
+Under TAP / STRAP, clear **Include approving sessions** when none are offered. This skips documents whose names identify an approving-session invitation or follow-up (including “Email to Approvers”). In mixed documents it removes short approving-session headings followed immediately by registration paragraphs. Recorded-session resources remain. Other approving-session mentions block download for manual review or exclusion, because the section boundary cannot be established safely. Always review the removed paragraphs and skipped files in the preview. Removal entries are also saved in change_log.csv.
+
+After a successful preview, **Check updated links** checks the destinations in the proposed output. This is optional and sends requests to the linked websites, without uploading documents. Each unique URL is checked once, with the affected documents shown together. Results are Working (HTTP 2xx), Broken (404 or 410), or Couldn't verify (authentication, blocked requests, timeouts, other responses, or unsupported links). A successful response does not establish that a session is current or registration is open. Private/local addresses and nonstandard ports are not contacted. Link-check results do not block downloads.
+
+Changing settings requires another preview. **Save table as CSV** exports only replacement rows; registration-link entries, tab selection, and the approving-session checkbox are not saved in that CSV.

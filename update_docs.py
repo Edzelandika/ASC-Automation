@@ -128,7 +128,7 @@ def build_rules(cfg: dict) -> tuple[list[Rule], dict[int, Pair]]:
         pid = len(pairs)
         pairs[pid] = Pair(pid, "removal", f"remove paragraph containing {old}", True)
         rules.append(Rule("removal", pid, old.strip(), "", "remove"))
-    if not rules:
+    if not rules and not cfg.get("allow_empty_replacements", False):
         raise ConfigError("provide at least one replacement or paragraph removal")
     seen: dict[str, Rule] = {}
     case_sensitive = bool((cfg.get("options") or {}).get("case_sensitive", False))

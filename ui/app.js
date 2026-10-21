@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="updater-token"]').content;
 let state = { rows: [], files: [], excluded: new Set(), loaded: false, busy: false, ready: false, settings: null, preview: null };
 let fileRefresh = 0;
+state.mode='custom'; state.tabs={}; state.registrationLinks={};
 const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
 function message(text, success=false) { $('message').textContent = text; $('message').hidden = !text; $('message').className = success ? 'success' : ''; }
 async function api(path, data, blob=false) {
@@ -11,22 +12,25 @@ async function api(path, data, blob=false) {
   return blob ? response.blob() : response.json();
 }
 function controls() {
+  for (const id of ['select-all-documents','deselect-all-documents']) $(id).disabled = !state.loaded || state.busy;
+  $('check-links').disabled = !state.ready || state.busy;
   $('preview').disabled = !state.loaded || state.busy;
   $('generate').disabled = !state.ready || state.busy;
-  for (const id of ['choose-folder','change-folder','import-table','load-saved','tap-preset','blank-preset','add-row','export-table']) $(id).disabled = state.busy;
+  for (const id of ['choose-folder','change-folder','import-table','load-saved','tap-preset','hiring-preset','blank-preset','find-links','add-row','export-table']) $(id).disabled = state.busy;
   for (const input of document.querySelectorAll('input:not([type=file]),textarea,.remove-row')) input.disabled = state.busy || input.dataset.patternBlocked === 'true';
   $('action-note').textContent = state.busy ? 'Working on your documents…' : state.ready ? 'Preview ready.' : state.loaded ? 'Ready to preview.' : 'Choose a folder to begin.';
 }
 function dirty() {
-  state.ready = false; state.preview = null;
+  state.ready = false; state.preview = null; $('link-results').replaceChildren();
   $('preview-status').textContent = $('review-results').hidden ? 'Not previewed' : 'Preview out of date';
   $('preview-status').className = 'status-badge'; controls();
 }
 function lines(value) { return value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); }
-function payload() { return {rows:state.rows, output_name:$('output-name').value, ignore_files:lines($('ignore-patterns').value), excluded_files:[...state.excluded].sort(), options:{case_sensitive:$('case-sensitive').checked,preserve_case:$('preserve-case').checked,whole_word:$('whole-word').checked},leftover_terms:lines($('leftover-input').value)}; }
+function payload() { return {mode:state.mode, include_approving:$('include-approving').checked, registration_links:state.registrationLinks, rows:state.rows.filter(row=>state.mode!=='tap'||$('include-approving').checked||!/^Approving session:/i.test(row.label)), output_name:$('output-name').value, ignore_files:lines($('ignore-patterns').value), excluded_files:[...state.excluded].sort(), options:{case_sensitive:$('case-sensitive').checked,preserve_case:$('preserve-case').checked,whole_word:$('whole-word').checked},leftover_terms:lines($('leftover-input').value)}; }
 function renderRows() {
   const body = $('replacement-rows'); body.replaceChildren();
   state.rows.forEach((row, index) => {
+    if(state.mode==='tap'&&!$('include-approving').checked&&/^Approving session:/i.test(row.label))return;
     const tr=node('tr');
     for (const key of ['label','old','new']) {
       const td=node('td'), input=node('textarea'); input.value=row[key] || ''; input.rows=2;
@@ -44,8 +48,9 @@ function renderRows() {
 }
 function hasEdits() {return state.rows.some(row=>row.old || row.new);}
 function setRows(rows, kind) {
+  state.mode=kind; $('approving-option').hidden=kind!=='tap';
   state.rows = structuredClone(rows); renderRows(); dirty();
-  $('tap-preset').classList.toggle('selected', kind==='tap'); $('blank-preset').classList.toggle('selected', kind!=='tap');
+  $('tap-preset').classList.toggle('selected', kind==='tap'); $('blank-preset').classList.toggle('selected', kind==='custom'); $('hiring-preset').classList.toggle('selected', kind==='hiring');
   $('preset-hint').textContent = kind==='tap' ? 'TAP / STRAP starter rows are ready. Fill only the items that change this semester; add rows for additional sessions.' : 'Add text or hyperlink URLs. Use the exact old wording, including punctuation.';
 }
 function applyImported(result) {
@@ -63,7 +68,7 @@ async function refreshFiles() {
   if (!state.files.length) return;
   const request=++fileRefresh;
   try {
-    const result=await api('files',{ignore_files:lines($('ignore-patterns').value)});
+    const result=await api('files',{ignore_files:lines($('ignore-patterns').value),mode:state.mode,include_approving:$('include-approving').checked});
     if(request!==fileRefresh)return;
     const list=$('file-list');list.replaceChildren(); let included=0;
     result.files.forEach(file=>{
@@ -81,6 +86,7 @@ async function refreshFiles() {
 }
 async function chooseFolder(files) {
   if(!files.length)return;
+  state.registrationLinks={};$('registration-links').replaceChildren();
   message('');state.busy=true;state.loaded=false;state.ready=false;state.excluded.clear();controls();
   $('review-results').hidden=true;$('review-empty').hidden=false;$('preview-status').textContent='Not previewed';
   try {
@@ -119,10 +125,66 @@ function review(report) {
   if(report.skipped.length)area.append(detail('Skipped files',report.skipped,item=>{const d=node('div',undefined,'result-item');d.append(node('strong',item.file),node('small',item.reason));return d;}));
   $('preview-status').textContent=report.errors.length?'Resolve errors':'Preview ready';$('preview-status').className='status-badge'+(report.errors.length?'':' ready');
 }
+function selectAllDocuments(selected) {
+  if (!state.loaded || state.busy) return;
+  for (const file of state.files) {
+    if (!file.supported) continue;
+    if (selected) state.excluded.delete(file.path);
+    else state.excluded.add(file.path);
+  }
+  dirty();
+  refreshFiles();
+}
+$('select-all-documents').onclick=()=>selectAllDocuments(true);
+$('deselect-all-documents').onclick=()=>selectAllDocuments(false);
 $('choose-folder').onclick=$('change-folder').onclick=()=>$('folder-picker').click();
 $('folder-picker').onchange=event=>{chooseFolder([...event.target.files]);event.target.value='';};
-$('tap-preset').onclick=()=>{if(hasEdits()&&!confirm('Replace the current table with blank TAP / STRAP starter rows? Save your table as CSV first if you want to keep it.'))return;setRows(state.settings.preset,'tap');};
-$('blank-preset').onclick=()=>{if(hasEdits()&&!confirm('Clear the current replacement table?'))return;setRows([{label:'',old:'',new:'',rename_files:false}],'custom');};
+function switchTab(kind) {
+  state.tabs[state.mode]=structuredClone(state.rows);
+  const defaults=kind==='tap'?state.settings.preset:kind==='hiring'?state.settings.hiring_preset:[{label:'',old:'',new:'',rename_files:false}];
+  setRows(state.tabs[kind]||defaults,kind);
+  state.registrationLinks={};$('registration-links').replaceChildren();refreshFiles();
+}
+$('tap-preset').onclick=()=>switchTab('tap');
+$('hiring-preset').onclick=()=>switchTab('hiring');
+$('blank-preset').onclick=()=>switchTab('custom');
+$('include-approving').onchange=()=>{state.registrationLinks={};$('registration-links').replaceChildren();renderRows();dirty();refreshFiles();};
+$('find-links').onclick=async()=>{
+  state.busy=true;controls();message('');
+  try {
+    const result=await api('discover-links',payload());
+    const area=$('registration-links');area.replaceChildren();
+    const groups=new Map();
+    for(const link of result.links.filter(x=>x.registration)) {
+      if(!groups.has(link.url))groups.set(link.url,[]);
+      groups.get(link.url).push(link);
+    }
+    const current={};
+    for(const [url,links] of groups) {
+      current[url]=state.registrationLinks[url]||'';
+      const card=node('div',undefined,'result-item');
+      card.append(node('strong',`Registration link ${groups.size===1?'': [...groups.keys()].indexOf(url)+1}`));
+      const contexts=[...new Set(links.map(x=>x.context))];
+      contexts.forEach(context=>card.append(node('p',context)));
+      card.append(node('small',[...new Set(links.map(x=>x.file))].join(' · ')));
+      const input=node('input');input.type='url';input.placeholder='New registration URL';input.value=current[url];input.setAttribute('aria-label','New registration URL '+([...groups.keys()].indexOf(url)+1));
+      input.oninput=()=>{state.registrationLinks[url]=input.value;dirty();};card.append(input);
+      const details=node('details');details.append(node('summary','Current destination'),node('span',url));card.append(details);area.append(card);
+    }
+    state.registrationLinks=current;
+    if(!groups.size)area.append(node('p','No Register Here or Join Here hyperlinks found in the included documents.'));
+    if(result.errors.length)message(result.errors.map(x=>x.file+': '+x.message).join('\n'));
+    dirty();
+  } catch(error){message(error.message);}finally{state.busy=false;controls();}
+};
+$('check-links').onclick=async()=>{
+  state.busy=true;controls();$('check-links').textContent='Checking links…';message('');
+  try {
+    const result=await api('check-links',payload());const area=$('link-results');area.replaceChildren();
+    if(!result.links.length)area.append(node('p','No hyperlinks found.'));
+    area.append(detail('Link results',result.links,item=>{const d=node('div',undefined,'result-item');d.append(node('strong',item.status),node('span',item.url),node('small',item.detail+' · '+item.files.join(' · ')));return d;},true));
+  }catch(error){message(error.message);}finally{state.busy=false;$('check-links').textContent='Check updated links';controls();}
+};
 $('add-row').onclick=()=>{state.rows.push({label:'',old:'',new:'',rename_files:false});renderRows();dirty();$('replacement-rows').lastElementChild.querySelector('textarea').focus();};
 $('load-saved').onclick=()=>{if(!state.settings.saved){message(state.settings.saved_error || 'No saved configuration was found. Use Import table or enter replacements.');return;}if(hasEdits()&&!confirm('Replace the table with the current saved configuration?'))return;applyImported(state.settings.saved);message('Saved replacements and skip patterns loaded. Choose the document folder you want to update.',true);};
 $('import-table').onclick=()=>$('table-picker').click();

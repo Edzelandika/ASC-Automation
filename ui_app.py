@@ -22,6 +22,8 @@ from urllib.parse import quote
 
 import yaml
 import update_docs as updater
+import session_tools
+from lxml import etree
 
 ROOT = Path(__file__).resolve().parent
 MAX_FILE = 40 * 1024 * 1024
@@ -30,11 +32,13 @@ MAX_REQUEST = 56 * 1024 * 1024
 DEFAULT_IGNORES = ['*Reflection*.docx', '*Retrospective*.docx', '*Communications*Plan*.docx', '*Comms*Plan*.docx']
 PRESET = [
     ('Semester name and year', True), ('Semester word', False),
-    ('Applying session 1: date and time', False), ('Applying session 1: registration link', False),
-    ('Applying session 2: date and time', False), ('Applying session 2: registration link', False),
-    ('Approving session: date and time', False), ('Approving session: registration link', False),
+    ('Applying session 1: date and time', False),
+    ('Applying session 2: date and time', False),
+    ('Approving session: date and time', False),
     ('Application opening date', False), ('Application closing date', False),
 ]
+
+HIRING_PRESET = [('Semester name and year', True), ('Semester word', False), ('Application opening date', False), ('Application closing date', False), ('Position start date', False), ('Application link', False)]
 
 
 def safe_relative(value):
@@ -194,11 +198,25 @@ class Workspace:
                 raise ValueError(f'Row {index} ({row["label"] or "replacement"}): fill in both old and new text, or clear both to skip it.')
             active.append({'old': row['old'], 'new': row['new'], 'rename_files': row['rename_files']})
             labels.append(row['label'] or f'Row {index}')
-        if not active:
-            raise ValueError('Fill in at least one replacement row.')
+        link_updates = payload.get('registration_links', {})
+        if not isinstance(link_updates, dict):
+            raise ValueError('Invalid registration links.')
+        detected = {item['url'] for item in self.discover(payload)['links'] if item['registration']}
+        for old, new in link_updates.items():
+            if not isinstance(new, str): raise ValueError('Enter a URL as text.')
+            if not new.strip(): continue
+            if old not in detected: raise ValueError('A registration link is no longer in the selected documents. Find links again.')
+            updater.validate_web_url(new.strip())
+            active.append({'old':old, 'new':new.strip(), 'rename_files':False})
+            labels.append('Registration link')
+        remove_sessions = payload.get('mode') == 'tap' and not boolean(payload.get('include_approving', True))
+        if not active and not remove_sessions:
+            raise ValueError('Fill in at least one replacement row or new registration link.')
         excluded = payload.get('excluded_files', [])
         if not isinstance(excluded, list) or any(name not in required for name in excluded):
             raise ValueError('The skipped-file selection is invalid.')
+        if remove_sessions:
+            excluded = list(set(excluded) | {name for name in required if session_tools.dedicated_approving(name)})
         output_name = folder_name(payload.get('output_name', self.folder + ' Output'))
         patterns = updater.ignore_patterns({'ignore_files': payload.get('ignore_files', [])})
         options = payload.get('options') or {}
@@ -210,7 +228,7 @@ class Workspace:
         if not isinstance(terms, list) or any(not isinstance(x, str) for x in terms):
             raise ValueError('Watched leftover terms must be a list of text values.')
         cfg = {'input_dir': str(self.root / 'source'), 'output_dir': str(self.root / 'result'),
-               'replacements': active, 'ignore_files': patterns, 'options': options, 'leftover_terms': terms}
+               'allow_empty_replacements': remove_sessions, 'replacements': active, 'ignore_files': patterns, 'options': options, 'leftover_terms': terms}
         updater.build_rules(cfg)
         included = [name for name in required if name not in excluded and
                     not updater.matching_ignore(Path(name), patterns)]
@@ -226,14 +244,30 @@ class Workspace:
         if run_source.exists():
             shutil.rmtree(run_source)
         run_source.mkdir()
+        session_changes, session_errors = [], []
         for name in self.uploaded:
             if name not in excluded:
                 dest = run_source / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(self.root / 'source' / name, dest)
+                if cfg.get('allow_empty_replacements') and not updater.matching_ignore(Path(name), cfg['ignore_files']):
+                    try:
+                        changes, errors = session_tools.remove_approving_sections(dest)
+                        session_changes.extend({'file':name, **change} for change in changes)
+                        session_errors.extend({'file':name, 'message':error} for error in errors)
+                    except (ValueError, etree.XMLSyntaxError, zipfile.BadZipFile) as exc:
+                        session_errors.append({'file':name, 'message':str(exc)})
+        if payload.get('mode') == 'tap':
+            mapped = {rule['old'] for rule in cfg['replacements'] if updater.is_web_url(rule['old']) and rule['old'] != rule['new']}
+            for name in self.uploaded - excluded:
+                if updater.matching_ignore(Path(name), cfg['ignore_files']): continue
+                try:
+                    pending = [link for link in session_tools.inspect_document(run_source / name) if link['registration'] and link['url'] not in mapped]
+                    if pending: session_errors.append({'file':name, 'message':'Enter a new URL for every registration link using Find registration links, or skip this document.'})
+                except (ValueError, etree.XMLSyntaxError, zipfile.BadZipFile): pass
         cfg['input_dir'] = str(run_source)
         result = updater.run(cfg, self.root, dry_run=dry_run, out=lambda *_: None)
-        result.skipped += [(Path(name), 'deselected in the file list') for name in sorted(excluded)]
+        result.skipped += [(Path(name), 'approving sessions disabled' if cfg.get('allow_empty_replacements') and session_tools.dedicated_approving(name) else 'deselected in the file list') for name in sorted(excluded)]
         result.skipped += [(Path(f['path']), 'temporary Word file' if Path(f['path']).name.startswith('~$') else 'not a .docx file')
                            for f in self.files if not f['supported']]
         if not dry_run:
@@ -241,14 +275,19 @@ class Workspace:
                 writer = csv.writer(stream)
                 writer.writerow(['file', 'reason'])
                 writer.writerows((str(path), reason) for path, reason in result.skipped)
+        result.log_rows.extend(session_changes)
+        if not dry_run and session_changes:
+            with (self.root / 'result' / 'change_log.csv').open('a', newline='', encoding='utf-8') as stream:
+                writer = csv.DictWriter(stream, fieldnames=updater.LOG_COLUMNS)
+                writer.writerows(session_changes)
         report = {
             'output_name': output_name,
             'processed': len([r for r in result.results if not r.error]),
-            'changed': len([r for r in result.results if not r.error and (r.changed or r.rel != r.out_rel)]),
+            'changed': len({str(r.rel) for r in result.results if not r.error and (r.changed or r.rel != r.out_rel)} | {change['file'] for change in session_changes}),
             'changes': result.log_rows,
             'skipped': [{'file': str(path), 'reason': reason} for path, reason in result.skipped],
             'warnings': [{'file': str(r.rel), 'message': msg} for r in result.results for msg in r.warnings],
-            'errors': [{'file': str(r.rel), 'message': r.error} for r in result.results if r.error],
+            'errors': session_errors + [{'file': str(r.rel), 'message': r.error} for r in result.results if r.error],
             'leftovers': [{'file': str(r.rel), 'location': loc, 'term': term, 'context': context}
                           for r in result.results for loc, term, context in r.leftovers],
             'unmatched': result.unmatched_pairs,
@@ -257,6 +296,31 @@ class Workspace:
                       for i, (label, rule) in enumerate(zip(labels, cfg['replacements']))],
         }
         return report
+
+    def discover(self, payload):
+        patterns = updater.ignore_patterns({'ignore_files':payload.get('ignore_files', [])})
+        excluded = payload.get('excluded_files', [])
+        links, errors = [], []
+        for name in sorted(self.uploaded):
+            if name in excluded or updater.matching_ignore(Path(name), patterns): continue
+            if payload.get('mode') == 'tap' and not payload.get('include_approving', True) and session_tools.dedicated_approving(name): continue
+            try:
+                links.extend({'file':name, **link} for link in session_tools.inspect_document(self.root / 'source' / name))
+            except (ValueError, etree.XMLSyntaxError, zipfile.BadZipFile) as exc:
+                errors.append({'file':name, 'message':str(exc)})
+        return {'links':links,'errors':errors}
+
+    def check_links(self, payload):
+        if self.preview_key != self.fingerprint(payload):
+            raise ValueError('Preview your current settings before checking the updated links.')
+        result_dir = self.root / 'result'
+        if result_dir.exists(): shutil.rmtree(result_dir)
+        report = self.execute(payload, False)
+        if report['errors']: raise ValueError('Resolve preview errors before checking links.')
+        links = []
+        for path in (self.root / 'result').rglob('*.docx'):
+            links.extend({'file':str(path.relative_to(self.root / 'result')), **link} for link in session_tools.inspect_document(path))
+        return {'links':session_tools.check_links(links)}
 
     @staticmethod
     def fingerprint(payload):
@@ -351,7 +415,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, updater.ConfigError, yaml.YAMLError) as exc:
                 error = str(exc)
             return self.send(200, {'preset': [{'label': label, 'old': '', 'new': '', 'rename_files': rename} for label, rename in PRESET],
-                                   'ignore_files': DEFAULT_IGNORES, 'saved': saved, 'saved_error': error})
+                                   'hiring_preset': [{'label':label,'old':'','new':'','rename_files':rename} for label,rename in HIRING_PRESET], 'ignore_files': DEFAULT_IGNORES, 'saved': saved, 'saved_error': error})
         return self.send(404, {'error': 'Not found'})
 
     def do_POST(self):
@@ -370,11 +434,15 @@ class Handler(BaseHTTPRequestHandler):
                     result = ws.select_folder(payload.get('folder'), payload.get('files'))
                 elif self.path == '/api/files':
                     patterns = updater.ignore_patterns(payload)
-                    result = {'files': [{**f, 'pattern': updater.matching_ignore(Path(f['path']), patterns)} for f in ws.files]}
+                    result = {'files': [{**f, 'pattern': ('approving sessions disabled' if payload.get('mode') == 'tap' and not payload.get('include_approving', True) and session_tools.dedicated_approving(f['path']) else updater.matching_ignore(Path(f['path']), patterns))} for f in ws.files]}
                 elif self.path == '/api/upload':
                     result = ws.upload(payload.get('path'), payload.get('data'))
                 elif self.path == '/api/import':
                     result = import_table(payload.get('filename', ''), payload.get('content'))
+                elif self.path == '/api/discover-links':
+                    result = ws.discover(payload)
+                elif self.path == '/api/check-links':
+                    result = ws.check_links(payload)
                 elif self.path == '/api/preview':
                     result = ws.preview(payload)
                 elif self.path == '/api/generate':

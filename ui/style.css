@@ -21,3 +21,5 @@ main{padding-top:24px;padding-bottom:24px}
 .right-column,aside{min-width:0}
 @media(max-width:760px){.workspace{align-items:stretch}.right-column{width:100%}}
 @media(max-width:650px){aside{display:flex}}
+
+.session-option{display:flex;gap:8px;align-items:center;margin:16px 0}.session-option input{width:auto}.session-option[hidden]{display:none}#registration-links input{width:100%;margin-top:10px}#registration-links p{margin:8px 0}#registration-links,#link-results{overflow-wrap:anywhere}.presets{flex-wrap:wrap}
