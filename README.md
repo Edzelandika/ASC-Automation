@@ -5,35 +5,75 @@ Original files stay in that folder; updated copies and reports go to a separate
 output folder. Subfolders are supported.
 Download files from SharePoint before running, and upload reviewed copies yourself.
 
-## Open the local app
+## Start here: run the app on your computer
 
-Double-click **Start Updater.command** in this project folder. It opens the app
-in your normal browser. Keep the launcher window open while using it; close it
-when finished. If using Terminal, `python ui_app.py` starts the same interface.
-The command-line updater still works as before.
+Use this guide the first time you run Semester Updater. You'll need internet access for setup and a folder of downloaded Word or PowerPoint files for your first batch.
 
-### Everyday workflow
+### 1. Get a copy of the app
 
-1. **Choose a folder** anywhere on your computer. You do not need to move it into
-   this project. The folder name becomes the suggested output name.
-2. Choose **TAP / STRAP** for labeled starter rows, or **Custom updates** for a
-   blank table. Fill in old and new text or URLs and optionally add a label.
-   Check **Update filenames** on the rules that should also rename documents.
-3. Enter skip patterns or expand **Choose individual documents** and deselect
-   files. A file excluded by a pattern stays skipped until you remove the pattern.
-4. Click **Preview changes**. Review replacements, renamed files, no-match
-   warnings, tracked changes, and skipped files. Changing settings requires a new
-   preview before downloading.
-5. Click **Download updated folder**. Unzip the download to get the updated Office
-   files and CSV reports in the folder name you chose. The browser controls the
-   download location; this interface does not overwrite a source or prior output
-   folder on disk. Each generated ZIP contains only the current batch.
+**Easiest option:** Open [ASC-Automation on GitHub](https://github.com/Edzelandika/ASC-Automation), click the green **Code** button, then **Download ZIP**. On a Mac, double-click the downloaded ZIP. On Windows, right-click it and choose **Extract All**. Move the extracted folder to Documents so you can find it next semester. Open the folder that contains `ui_app.py` and `requirements.txt`. If the repository page is unavailable, sign in with the GitHub account that has access.
 
-Original documents are never modified. The app listens only on `127.0.0.1`,
-processes temporary local copies, and does not send documents to a cloud service.
-One running app handles one batch at a time. Closing/reloading the browser resets
-its table; save the table before leaving. Temporary document copies are cleaned
-up when you stop the launcher normally.
+**If you want to clone it:** Cloning downloads the same app and lets you get future updates with one command. With Git installed, open **Terminal** on Mac or **Command Prompt** on Windows. Enter these lines one at a time, pressing Return or Enter after each. They create an `ASC-Automation` folder in your home folder. If the computer says it can't find Git, use **Download ZIP** above.
+
+**Mac**
+```sh
+cd ~
+git clone https://github.com/Edzelandika/ASC-Automation.git
+cd ASC-Automation
+```
+
+**Windows (Command Prompt)**
+```bat
+cd /d "%USERPROFILE%"
+git clone https://github.com/Edzelandika/ASC-Automation.git
+cd ASC-Automation
+```
+
+### 2. Set up and launch the app
+
+Follow the steps for your computer. If you cloned the app, your command window is already in the right folder.
+
+**Mac**
+
+1. If you downloaded the ZIP, open **Terminal** (press Command + Space and search for Terminal). Type `cd` followed by a space, drag the extracted folder from Finder into Terminal, then press Return.
+2. Enter `python3 --version`. If it doesn't show Python 3.9 or newer, install Python 3 from the [official Python downloads page](https://www.python.org/downloads/) or ask IT to install it. Reopen Terminal in the app folder afterward.
+3. Copy these lines one at a time and press Return after each. Wait for each command to finish. The last line opens the app in your browser.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python ui_app.py
+```
+
+**Next time on Mac:** Double-click **Start Updater.command** in the app folder. You can also open Terminal in that folder and run the last line above.
+
+**Windows**
+
+1. If you downloaded the ZIP, open the extracted folder in File Explorer. Click its address bar, type `cmd`, and press Enter. A Command Prompt window opens in that folder.
+2. Enter `py -3 --version`. If it doesn't show Python 3.9 or newer, install Python 3 from the [official Python downloads page](https://www.python.org/downloads/) or ask IT to install it with the Python launcher. Reopen Command Prompt in the app folder afterward.
+3. Enter each line below and wait for it to finish. The last line opens the app in your browser.
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe ui_app.py
+```
+
+**Next time on Windows:** Open the app folder, type `cmd` in the address bar, press Enter, and run the last line above.
+
+**You'll know it's running** when the browser shows **Choose folder**. Keep the command window open while you work. If the browser doesn't open, copy the full address printed after **Semester Updater is ready at** into your browser. If setup says it can't find `requirements.txt`, reopen the command window in the folder containing that file and repeat step 3.
+
+If you cloned the app, you can get a later version by opening a command window in the app folder and running `git pull` while the app is closed.
+
+### 3. Try your first batch
+
+1. Download the semester materials from SharePoint to a folder on your computer. For a quick practice run, use a folder with one Word document or PowerPoint presentation.
+2. In the app, click **Choose folder** and select the materials folder. Pick **TAP / STRAP**, **Hiring**, or **Custom updates**. Check which files are included under **Choose individual documents**.
+3. Review the **Old** values and enter the **New** values. For example, replace `Spring 2026` with `Summer 2026` and check **Update filenames** if you want the names to change too. In TAP / STRAP, resolve any semester conflict and enter the new URLs for included registration links.
+4. Click **Preview changes**. Check the matches and any warnings. If you see **Preview error**, use its message to correct the issue and preview again.
+5. Click **Download updated folder**. Open the downloaded ZIP (usually in Downloads), extract it, and check the updated copies before uploading them to SharePoint. Your original files stay in the folder you selected.
+
+When finished, click the command window and press **Control + C** to stop the app. To keep the replacement table for another batch, click **Save table as CSV** before closing or refreshing the page.
 
 ### Import and reuse replacements
 
@@ -49,25 +89,13 @@ loads replacements, skip patterns, and matching options from the project's
 current `config.yaml`. It does not change that file or automatically select an
 input folder. Normal app use does not require opening YAML.
 
-TAP/STRAP starter rows cover semester wording, two applying sessions, an
-approving session, registration links, and application opening/closing dates.
-They provide labels only: fill in the actual old/new values. Add more rows for
-other sessions. Rows with both old and new empty are skipped. Partly filled rows
-are rejected so an unfinished table cannot accidentally delete text.
+TAP / STRAP detects available session dates and registration links in the selected files. Review the detected values and enter the changes for the upcoming semester. You can remove an individual detected session using **Remove this session**.
 
-The UI supports HTTP(S) hyperlink replacements and the existing matching options.
-It does not expose text deletion or whole-paragraph removal; use the command-line
-script for those operations. Each document must be at most 40 MB and the uploaded
-files must total at most 200 MB. Unsupported files
-are listed as skipped and are not included in the download.
+Each file must be at most 40 MB and the batch must total at most 200 MB. PowerPoint replacements cover editable slide and speaker-note text, including text boxes, table cells, and external click links. Review pictures, charts, SmartArt, layouts, and slide masters separately.
 
-PowerPoint replacements cover editable slide and speaker-note text, including text boxes and table cells, and external click links. Text inside pictures, charts, SmartArt, layouts and slide masters is outside this scope.
+## Advanced: run the updater without the browser
 
-### First-time setup
-
-The launcher uses `.venv` if it exists, otherwise `python3`. If dependencies are
-missing, it displays the setup commands below. No additional packages beyond the
-existing `lxml` and `PyYAML` requirements are needed for the UI.
+The remaining instructions cover the optional command-line workflow.
 
 ## Command-line setup (once)
 
@@ -317,7 +345,7 @@ Tests: `python -m unittest discover -s tests -v`.
 
 The local UI has TAP / STRAP, Hiring, and Custom updates tabs. Each tab retains its replacement rows while you switch tabs during the current visit. The Hiring preset includes semester, application dates, position start date, and application link rows.
 
-After selecting your folder and skip settings, click **Find registration links**. The app locates hyperlinks labelled **Register Here** or **Join Here**, including labels split across Word runs, and groups them by their current destination. Each group shows its surrounding session text and documents. Enter the new URL for each group; you do not need to look up or paste the old URL. All uses of the same old destination are replaced. If different sessions currently share a destination but need different new destinations, edit those documents separately. TAP / STRAP previews block download if an included registration link has not been given a different new URL. Plain text without a hyperlink is not converted into a link.
+After you select your folder and skip settings, the app automatically locates hyperlinks labelled **Register Here** or **Join Here**, including labels split across Word runs, and groups them by their current destination. Each group shows its surrounding session text and documents. Enter the new URL for each group; you do not need to look up or paste the old URL. All uses of the same old destination are replaced. If different sessions currently share a destination but need different new destinations, edit those documents separately. TAP / STRAP previews block download if an included registration link has not been given a different new URL. Plain text without a hyperlink is not converted into a link.
 
 Under TAP / STRAP, clear **Include approving sessions** when none are offered. This skips documents whose names identify an approving-session invitation or follow-up (including “Email to Approvers”). In mixed documents it removes short approving-session headings followed immediately by registration paragraphs. Recorded-session resources remain. Other approving-session mentions block download for manual review or exclusion, because the section boundary cannot be established safely. Always review the removed paragraphs and skipped files in the preview. Removal entries are also saved in change_log.csv.
 
