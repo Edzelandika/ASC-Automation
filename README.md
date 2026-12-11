@@ -1,6 +1,6 @@
 # Semester Updater
 
-Apply a list of text replacements to Word documents in a folder you choose.
+Apply a list of text replacements to Word (.docx) and PowerPoint (.pptx) files in a folder you choose.
 Original files stay in that folder; updated copies and reports go to a separate
 output folder. Subfolders are supported.
 Download files from SharePoint before running, and upload reviewed copies yourself.
@@ -24,7 +24,7 @@ The command-line updater still works as before.
 4. Click **Preview changes**. Review replacements, renamed files, no-match
    warnings, tracked changes, and skipped files. Changing settings requires a new
    preview before downloading.
-5. Click **Download updated folder**. Unzip the download to get the updated Word
+5. Click **Download updated folder**. Unzip the download to get the updated Office
    files and CSV reports in the folder name you chose. The browser controls the
    download location; this interface does not overwrite a source or prior output
    folder on disk. Each generated ZIP contains only the current batch.
@@ -58,8 +58,10 @@ are rejected so an unfinished table cannot accidentally delete text.
 The UI supports HTTP(S) hyperlink replacements and the existing matching options.
 It does not expose text deletion or whole-paragraph removal; use the command-line
 script for those operations. Each document must be at most 40 MB and the uploaded
-Word documents must total at most 200 MB. PowerPoint and other unsupported files
+files must total at most 200 MB. Unsupported files
 are listed as skipped and are not included in the download.
+
+PowerPoint replacements cover editable slide and speaker-note text, including text boxes and table cells, and external click links. Text inside pictures, charts, SmartArt, layouts and slide masters is outside this scope.
 
 ### First-time setup
 
@@ -104,7 +106,7 @@ input_dir: "Spring 2027 Hiring"
 The default output is a sibling folder named `Spring 2027 Hiring Output`.
 You can select any folder name or path. Spaces in names are supported. Files
 inside subfolders are processed recursively, retaining the subfolder structure.
-Non-Word files are skipped rather than copied.
+The updater includes .docx and .pptx files. Other formats are skipped.
 
 To choose a different output name, specify it explicitly:
 

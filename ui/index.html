@@ -9,23 +9,29 @@
 <section class="card source"><div class="section-title"><span class="step-number">01</span><h2>Documents</h2></div>
 <button id="choose-folder" class="folder-button"><span class="folder-icon">▱</span><strong>Choose folder</strong></button><input id="folder-picker" type="file" webkitdirectory multiple hidden>
 <div id="folder-info" hidden><strong id="folder-name"></strong><p id="folder-progress" aria-live="polite"></p><button id="change-folder" class="text-button">Choose another folder</button></div>
-<label class="field-label" for="output-name">Name the updated folder</label><input id="output-name" placeholder="Choose an input folder first" autocomplete="off">
+<label class="field-label" for="output-name">Name the updated folder</label><input id="output-name" autocomplete="off">
 </section>
-<section class="card"><div class="section-title"><h2>Skip documents</h2></div><label class="field-label" for="ignore-patterns">Filenames or patterns</label><textarea id="ignore-patterns" rows="4" spellcheck="false"></textarea><details id="file-details"><summary>Choose individual documents <span id="file-count"></span></summary><div class="table-bottom"><button id="select-all-documents" class="text-button" disabled>Select all</button><button id="deselect-all-documents" class="text-button" disabled>Deselect all</button></div><div id="file-list"><p class="help">Choose a folder to see its documents.</p></div></details></section>
+<section class="card"><div class="section-title"><h2>Skip documents</h2></div><label class="field-label" for="ignore-patterns">Filenames or patterns</label><textarea id="ignore-patterns" rows="4" spellcheck="false"></textarea><details id="file-details"><summary>Choose individual documents <span id="file-count"></span></summary><div class="table-bottom"><button id="select-all-documents" class="text-button" disabled>Select all</button><button id="deselect-all-documents" class="text-button" disabled>Deselect all</button></div><div id="file-list"></div></details></section>
 </aside>
 <div class="right-column">
 <section class="card replacements"><div class="section-title"><span class="step-number">02</span><h2>Replacements</h2></div><div class="table-controls"><div class="presets"><button id="tap-preset" class="preset">TAP / STRAP</button><button id="hiring-preset" class="preset">Hiring</button><button id="blank-preset" class="preset selected">Custom updates</button></div><div class="import-controls"><button id="load-saved" class="text-button">Load saved settings</button><button id="import-table" class="secondary">Import table</button><input id="table-picker" type="file" accept=".csv,.yaml,.yml" hidden></div></div>
-<p id="preset-hint" hidden>Add text or hyperlink URLs. Use the exact old wording, including punctuation.</p>
+<div id="old-field-detection" aria-live="polite"></div>
+
 <label id="approving-option" class="session-option" hidden><input id="include-approving" type="checkbox" checked> Include approving sessions</label>
-<div class="table-scroll"><table id="replacement-table"><thead><tr><th>Label <span>optional</span></th><th>Old text or URL</th><th>New text or URL</th><th class="rename-col">Update<br>filenames</th><th><span class="sr-only">Remove row</span></th></tr></thead><tbody id="replacement-rows"></tbody></table></div>
+<div class="table-scroll"><table id="replacement-table"><thead><tr><th>Label</th><th>Old text or URL</th><th>New text or URL</th><th class="rename-col">Update<br>filenames</th><th><span class="sr-only">Remove row</span></th></tr></thead><tbody id="replacement-rows"></tbody></table></div>
 <div class="table-bottom"><button id="add-row" class="text-button">＋ Add replacement</button><button id="export-table" class="text-button">Save table as CSV ↓</button></div>
 
-<details class="advanced" open><summary>Registration links</summary><button id="find-links" class="secondary">Find registration links</button><p class="help">Register Here and Join Here links are grouped by destination. Enter one new URL per group; every use of that destination will update. TAP / STRAP requires new URLs for all included registration links.</p><div id="registration-links"></div></details>
-<details class="advanced"><summary>Matching options</summary><div class="options"><label><input type="checkbox" id="case-sensitive"> Match capitalization exactly</label><label><input type="checkbox" id="preserve-case" checked> Preserve capitalization</label><label><input type="checkbox" id="whole-word" checked> Match whole words</label></div><label for="leftover-terms" class="field-label">Additional text to flag for review</label><input id="leftover-terms" placeholder="One term per line, or use the box below" hidden><textarea id="leftover-input" rows="2" placeholder="2026&#10;September"></textarea></details>
+<details class="advanced" open><summary>Registration links</summary><div id="registration-links"></div></details>
+<details class="advanced"><summary>Matching options</summary><div class="options"><label><input type="checkbox" id="case-sensitive"> Match capitalization exactly</label><label><input type="checkbox" id="preserve-case" checked> Preserve capitalization</label><label><input type="checkbox" id="whole-word" checked> Match whole words</label></div><label for="leftover-input" class="field-label">Additional text to flag for review</label><textarea id="leftover-input" rows="2"></textarea></details>
 </section>
-<section class="card review"><div class="section-title"><span class="step-number">03</span><h2>Preview</h2><span id="preview-status" class="status-badge">Not previewed</span></div><div id="review-empty"><p>No preview yet.</p></div><div id="review-results" hidden></div><button id="check-links" class="secondary" disabled>Check updated links</button><p class="help">Optional: contacts each linked website. Sign-in pages may not be verifiable.</p><div id="link-results"></div></section>
+<section class="card review"><div class="section-title"><span class="step-number">03</span><h2>Preview</h2><span id="preview-status" class="status-badge">Not previewed</span></div><div id="review-empty"><p>No preview yet.</p></div><div id="review-results" hidden></div><button id="check-links" class="secondary" disabled>Check updated links</button><div id="link-results"></div></section>
 </div>
 </div>
-<footer class="action-bar"><p id="action-note">Start by choosing your document folder.</p><div><button id="preview" class="secondary" disabled>Preview changes</button><button id="generate" class="primary" disabled>Download updated folder <span>↓</span></button></div></footer>
+<footer class="action-bar"><p id="action-note"></p><div><button id="preview" class="secondary" disabled>Preview changes</button><button id="generate" class="primary" disabled>Download updated folder <span>↓</span></button></div></footer>
 
-</main></body></html>
+</main>
+<dialog id="preview-error-dialog" class="preview-error-dialog" aria-labelledby="preview-error-title" aria-describedby="preview-error-list">
+<h2 id="preview-error-title">Preview error</h2>
+<div id="preview-error-list"></div>
+<button id="close-preview-error" class="primary" type="button">Close</button>
+</dialog></body></html>

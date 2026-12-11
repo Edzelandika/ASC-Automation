@@ -29,6 +29,19 @@ from typing import Callable, Optional
 import yaml
 from lxml import etree
 
+SUPPORTED_EXTENSIONS = {".docx", ".pptx"}
+DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+SLIDE_PART = re.compile(r"^ppt/(?:slides/slide|notesSlides/notesSlide)[0-9]+\.xml$")
+
+
+def a(tag: str) -> str:
+    return f"{{{DRAWING_NS}}}{tag}"
+
+
+def paragraph_tag(part: str) -> str:
+    return a("p") if part.startswith("ppt/") else w("p")
+
+
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -253,6 +266,8 @@ class FileResult:
 
 def own_text_nodes(p) -> list:
     """w:t elements that belong to this paragraph (not to a nested textbox paragraph)."""
+    if p.tag == a("p"):
+        return list(p.iter(a("t")))
     nodes = []
     for t in p.iter(w("t")):
         anc = t.getparent()
@@ -274,6 +289,8 @@ def in_fallback(el) -> bool:
 
 def location_of(part_name: str, p) -> str:
     stem = Path(part_name).stem
+    if SLIDE_PART.fullmatch(part_name):
+        return part_name
     base = "body" if stem == "document" else re.sub(r"\d+$", "", stem)
     extras = []
     anc = p.getparent()
@@ -317,7 +334,13 @@ def delete_or_clear(p, nodes: list) -> str:
     (only paragraph in a cell or textbox, carries a section break, or holds a
     drawing). In those cases the text is cleared and the paragraph is kept."""
     parent = p.getparent()
-    siblings = [c for c in parent if c.tag == w("p")]
+    siblings = [c for c in parent if c.tag == p.tag]
+    if p.tag == a("p") and len(siblings) == 1:
+        # A slide text body must keep at least one paragraph. Remove its links too.
+        for child in list(p):
+            if child.tag != a("pPr"):
+                p.remove(child)
+        return "cleared text"
     keep = (
         (parent.tag in (w("tc"), w("txbxContent")) and len(siblings) == 1)
         or p.find(f"{w('pPr')}/{w('sectPr')}") is not None
@@ -467,7 +490,7 @@ def process_part(root, part_name: str, engine: Engine, res: FileResult) -> bool:
     changed = False
     snippet_events: list[Event] = []
 
-    for p in list(root.iter(w("p"))):
+    for p in list(root.iter(paragraph_tag(part_name))):
         nodes = own_text_nodes(p)
         if not nodes:
             continue
@@ -530,8 +553,11 @@ def process_docx(src: Path, dst: Optional[Path], rel: Path, out_rel: Path, engin
             infos = zin.infolist()
             new_parts: dict[str, bytes] = {}
             for info in infos:
-                is_relationships = info.filename.startswith("word/") and info.filename.endswith(".rels")
-                if not TEXT_PART.match(info.filename) and not is_relationships:
+                part = info.filename
+                is_relationships = part.endswith(".rels") and (
+                    part.startswith("word/") or SLIDE_PART.fullmatch(part.replace("/_rels/", "/")[:-5])
+                )
+                if not (TEXT_PART.match(part) or SLIDE_PART.fullmatch(part) or is_relationships):
                     continue
                 raw = zin.read(info.filename)
                 root = etree.fromstring(raw, parser)
@@ -643,9 +669,9 @@ def run(cfg: dict, base_dir: Path, dry_run: bool = False, force: bool = False,
             continue
         rel = f.relative_to(input_dir)
         if f.name.startswith("~$"):
-            skipped.append((rel, "temporary Word lock file"))
-        elif f.suffix.lower() != ".docx":
-            skipped.append((rel, "not a .docx file"))
+            skipped.append((rel, "temporary Office lock file"))
+        elif f.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            skipped.append((rel, "unsupported file type"))
         else:
             ignored_by = matching_ignore(rel, ignored_patterns)
             if ignored_by is not None:

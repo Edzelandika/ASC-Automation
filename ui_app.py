@@ -83,6 +83,13 @@ def table_rows(items):
             raise ValueError(f'Row {index}: label, old, and new must be text.')
         if any(len(value) > 20000 for value in row.values()):
             raise ValueError(f'Row {index}: text is too long.')
+        variants = item.get('old_variants', [])
+        if not isinstance(variants, list) or len(variants) > 500 or any(
+                not isinstance(value, str) or not value.strip() or len(value) > 20000 for value in variants):
+            raise ValueError(f'Row {index}: old variants must be a list of non-empty text.')
+        if variants:
+            row['old_variants'] = variants
+        row['remove_session'] = boolean(item.get('remove_session', False))
         row['rename_files'] = boolean(item.get('rename_files', False))
         result.append(row)
     return result
@@ -117,7 +124,10 @@ def import_table(filename, content):
         settings['leftover_terms'] = cfg.get('leftover_terms') or []
     else:
         raise ValueError('Choose a .csv, .yaml, or .yml replacement file.')
-    return {'rows': table_rows(rows), **settings}
+    validated = table_rows(rows)
+    if any(row['remove_session'] for row in validated):
+        settings['mode'] = 'tap'
+    return {'rows': validated, **settings}
 
 
 class Workspace:
@@ -127,6 +137,7 @@ class Workspace:
         self.folder = ''
         self.files = []
         self.uploaded = set()
+        self.source_links = {}
         self.total_bytes = 0
         self.preview_key = None
         self.preview_config = None
@@ -149,16 +160,17 @@ class Workspace:
             if key in seen:
                 raise ValueError(f'Two files have the same name: {name}')
             seen.add(key)
-            usable = rel.suffix.lower() == '.docx' and not rel.name.startswith('~$')
+            usable = rel.suffix.lower() in updater.SUPPORTED_EXTENSIONS and not rel.name.startswith('~$')
             validated.append({'path': str(rel), 'supported': usable})
         if not any(item['supported'] for item in validated):
-            raise ValueError('That folder contains no supported Word (.docx) documents.')
+            raise ValueError('That folder contains no Word (.docx) or PowerPoint (.pptx) files.')
         for child in self.root.iterdir():
             shutil.rmtree(child) if child.is_dir() else child.unlink()
         (self.root / 'source').mkdir()
         self.download_id = self.archive = self.archive_name = None
         self.folder, self.files = folder, validated
         self.uploaded, self.total_bytes = set(), 0
+        self.source_links = {}
         self.preview_key = None
         return {'files': validated, 'output_name': folder + ' Output'}
 
@@ -178,6 +190,7 @@ class Workspace:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
         self.uploaded.add(str(rel))
+        self.source_links[secrets.token_urlsafe(24)] = str(rel)
         self.total_bytes += len(content)
         self.preview_key = None
         return {'loaded': len(self.uploaded)}
@@ -191,13 +204,38 @@ class Workspace:
         rows = table_rows(payload.get('rows', []))
         active = []
         labels = []
+        semester_candidates = []
+        if payload.get('mode') in ('tap', 'hiring'):
+            semester_candidates = self.detect_old_fields(payload)['candidates'].get('Semester name and year', [])
+        semester_values = [candidate['value'] for candidate in semester_candidates]
+        selected_semesters = semester_values
+        if len(semester_values) > 1:
+            review = payload.get('semester_review') or {}
+            selected_semesters = review.get('selected', [])
+            if (review.get('candidates') != semester_values or not isinstance(selected_semesters, list)
+                    or not selected_semesters or any(value not in semester_values for value in selected_semesters)):
+                raise ValueError('Review the conflicting semesters and approve the values to update before previewing.')
+        removals = self.session_removals(payload)
         for index, row in enumerate(rows, 1):
+            if row['remove_session']:
+                continue
             if not row['old'].strip() and not row['new'].strip():
                 continue
             if not row['old'].strip() or not row['new'].strip():
                 raise ValueError(f'Row {index} ({row["label"] or "replacement"}): fill in both old and new text, or clear both to skip it.')
-            active.append({'old': row['old'], 'new': row['new'], 'rename_files': row['rename_files']})
-            labels.append(row['label'] or f'Row {index}')
+            old_values = row.get('old_variants') or [row['old']]
+            if len(semester_values) > 1:
+                approved = {value.casefold() for value in selected_semesters}
+                for old in old_values:
+                    for match in session_tools.SEMESTER.finditer(old):
+                        if match.group().casefold() not in approved:
+                            raise ValueError('A replacement includes a semester that was not approved.')
+                    if len(selected_semesters) < len(semester_values):
+                        if any(old.casefold() == value.split()[0].casefold() for value in semester_values):
+                            raise ValueError('Clear the semester-word replacement or skip the conflicting documents to preserve unapproved semesters.')
+            for old in old_values:
+                active.append({'old': old, 'new': row['new'], 'rename_files': row['rename_files']})
+                labels.append(row['label'] or f'Row {index}')
         link_updates = payload.get('registration_links', {})
         if not isinstance(link_updates, dict):
             raise ValueError('Invalid registration links.')
@@ -205,12 +243,12 @@ class Workspace:
         for old, new in link_updates.items():
             if not isinstance(new, str): raise ValueError('Enter a URL as text.')
             if not new.strip(): continue
-            if old not in detected: raise ValueError('A registration link is no longer in the selected documents. Find links again.')
+            if old not in detected: raise ValueError('A registration link is no longer in the selected documents. Wait for registration links to refresh, then try again.')
             updater.validate_web_url(new.strip())
             active.append({'old':old, 'new':new.strip(), 'rename_files':False})
             labels.append('Registration link')
         remove_sessions = payload.get('mode') == 'tap' and not boolean(payload.get('include_approving', True))
-        if not active and not remove_sessions:
+        if not active and not remove_sessions and not removals:
             raise ValueError('Fill in at least one replacement row or new registration link.')
         excluded = payload.get('excluded_files', [])
         if not isinstance(excluded, list) or any(name not in required for name in excluded):
@@ -228,12 +266,13 @@ class Workspace:
         if not isinstance(terms, list) or any(not isinstance(x, str) for x in terms):
             raise ValueError('Watched leftover terms must be a list of text values.')
         cfg = {'input_dir': str(self.root / 'source'), 'output_dir': str(self.root / 'result'),
-               'allow_empty_replacements': remove_sessions, 'replacements': active, 'ignore_files': patterns, 'options': options, 'leftover_terms': terms}
+               'remove_approving': remove_sessions, 'session_removals': removals,
+               'allow_empty_replacements': remove_sessions or bool(removals), 'replacements': active, 'ignore_files': patterns, 'options': options, 'leftover_terms': terms}
         updater.build_rules(cfg)
         included = [name for name in required if name not in excluded and
                     not updater.matching_ignore(Path(name), patterns)]
         if not included:
-            raise ValueError('Every Word document is skipped. Include at least one document.')
+            raise ValueError('Every Word or PowerPoint file is skipped. Include at least one document.')
         # Exact exclusions are applied to a staging copy rather than converted to globs:
         # a filename containing [] or * must not accidentally select other files.
         return cfg, labels, set(excluded), output_name
@@ -244,15 +283,21 @@ class Workspace:
         if run_source.exists():
             shutil.rmtree(run_source)
         run_source.mkdir()
-        session_changes, session_errors = [], []
+        session_changes, session_errors, session_warnings = [], [], []
         for name in self.uploaded:
             if name not in excluded:
                 dest = run_source / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(self.root / 'source' / name, dest)
-                if cfg.get('allow_empty_replacements') and not updater.matching_ignore(Path(name), cfg['ignore_files']):
+                if (cfg.get('remove_approving') or cfg['session_removals']) and not updater.matching_ignore(Path(name), cfg['ignore_files']):
                     try:
-                        changes, errors = session_tools.remove_approving_sections(dest)
+                        changes, errors = [], []
+                        if cfg.get('remove_approving'):
+                            changes, errors = session_tools.remove_approving_sections(dest)
+                        if cfg['session_removals']:
+                            selected_changes, selected_errors = session_tools.remove_selected_sessions(dest, cfg['session_removals'])
+                            changes.extend(selected_changes)
+                            errors.extend(selected_errors)
                         session_changes.extend({'file':name, **change} for change in changes)
                         session_errors.extend({'file':name, 'message':error} for error in errors)
                     except (ValueError, etree.XMLSyntaxError, zipfile.BadZipFile) as exc:
@@ -262,13 +307,16 @@ class Workspace:
             for name in self.uploaded - excluded:
                 if updater.matching_ignore(Path(name), cfg['ignore_files']): continue
                 try:
-                    pending = [link for link in session_tools.inspect_document(run_source / name) if link['registration'] and link['url'] not in mapped]
-                    if pending: session_errors.append({'file':name, 'message':'Enter a new URL for every registration link using Find registration links, or skip this document.'})
+                    warnings = []
+                    found = session_tools.inspect_document(run_source / name, warnings)
+                    session_warnings.extend({'file':name, 'message':msg} for msg in warnings)
+                    pending = [link for link in found if link['registration'] and link['url'] not in mapped]
+                    if pending: session_errors.append({'file':name, 'message':'Enter a new URL for every registration link in the Registration links section, or skip this document.'})
                 except (ValueError, etree.XMLSyntaxError, zipfile.BadZipFile): pass
         cfg['input_dir'] = str(run_source)
         result = updater.run(cfg, self.root, dry_run=dry_run, out=lambda *_: None)
-        result.skipped += [(Path(name), 'approving sessions disabled' if cfg.get('allow_empty_replacements') and session_tools.dedicated_approving(name) else 'deselected in the file list') for name in sorted(excluded)]
-        result.skipped += [(Path(f['path']), 'temporary Word file' if Path(f['path']).name.startswith('~$') else 'not a .docx file')
+        result.skipped += [(Path(name), 'approving sessions disabled' if cfg.get('remove_approving') and session_tools.dedicated_approving(name) else 'deselected in the file list') for name in sorted(excluded)]
+        result.skipped += [(Path(f['path']), 'temporary Office file' if Path(f['path']).name.startswith('~$') else 'unsupported file type')
                            for f in self.files if not f['supported']]
         if not dry_run:
             with (self.root / 'result' / 'skipped_files.csv').open('w', newline='', encoding='utf-8-sig') as stream:
@@ -286,7 +334,7 @@ class Workspace:
             'changed': len({str(r.rel) for r in result.results if not r.error and (r.changed or r.rel != r.out_rel)} | {change['file'] for change in session_changes}),
             'changes': result.log_rows,
             'skipped': [{'file': str(path), 'reason': reason} for path, reason in result.skipped],
-            'warnings': [{'file': str(r.rel), 'message': msg} for r in result.results for msg in r.warnings],
+            'warnings': session_warnings + [{'file': str(r.rel), 'message': msg} for r in result.results for msg in r.warnings],
             'errors': session_errors + [{'file': str(r.rel), 'message': r.error} for r in result.results if r.error],
             'leftovers': [{'file': str(r.rel), 'location': loc, 'term': term, 'context': context}
                           for r in result.results for loc, term, context in r.leftovers],
@@ -297,15 +345,66 @@ class Workspace:
         }
         return report
 
+    def session_removals(self, payload):
+        rows = table_rows(payload.get('rows', []))
+        selected = [row for row in rows if row['remove_session']]
+        if not selected:
+            return []
+        if payload.get('mode') != 'tap':
+            raise ValueError('Session removal is available in TAP / STRAP.')
+        candidates = self.detect_old_fields(payload)['candidates']
+        removals = []
+        for row in selected:
+            label = row['label']
+            if not label.startswith(('Applying session ', 'Approving session ')):
+                raise ValueError('Remove session applies only to detected session rows.')
+            values = row.get('old_variants') or [row['old']]
+            detected = {choice['value'] for choice in candidates.get(label, [])}
+            if not values or any(value not in detected for value in values):
+                raise ValueError('The session selected for removal is no longer detected. Refresh the folder selection.')
+            removals.append({'role':label.split()[0].lower(), 'values':values})
+        return removals
+
+    def detect_old_fields(self, payload):
+        mode = payload.get('mode')
+        if mode not in ('tap', 'hiring'):
+            raise ValueError('Choose TAP / STRAP or Hiring to detect old fields.')
+        patterns = updater.ignore_patterns(payload)
+        excluded = set(payload.get('excluded_files', []))
+        include_approving = boolean(payload.get('include_approving', True))
+        documents = (
+            (name, self.root / 'source' / name) for name in sorted(self.uploaded - excluded)
+            if not updater.matching_ignore(Path(name), patterns)
+            and not (mode == 'tap' and not include_approving and session_tools.dedicated_approving(name))
+        )
+        result = session_tools.detect_old_fields(documents, mode, include_approving)
+        urls = {name: '/source/' + key for key, name in self.source_links.items()}
+        for choices in result['candidates'].values():
+            for choice in choices:
+                for source in choice['sources']:
+                    source['document_url'] = urls.get(source['file'])
+        return result
+
     def discover(self, payload):
         patterns = updater.ignore_patterns({'ignore_files':payload.get('ignore_files', [])})
         excluded = payload.get('excluded_files', [])
         links, errors = [], []
+        removals = self.session_removals(payload)
         for name in sorted(self.uploaded):
             if name in excluded or updater.matching_ignore(Path(name), patterns): continue
             if payload.get('mode') == 'tap' and not payload.get('include_approving', True) and session_tools.dedicated_approving(name): continue
             try:
-                links.extend({'file':name, **link} for link in session_tools.inspect_document(self.root / 'source' / name))
+                source = self.root / 'source' / name
+                if removals:
+                    with tempfile.TemporaryDirectory(dir=self.root) as temp:
+                        staged = Path(temp) / source.name
+                        shutil.copyfile(source, staged)
+                        _, removal_errors = session_tools.remove_selected_sessions(staged, removals)
+                        errors.extend({'file':name, 'message':error} for error in removal_errors)
+                        found = session_tools.inspect_document(staged)
+                else:
+                    found = session_tools.inspect_document(source)
+                links.extend({'file':name, **link} for link in found)
             except (ValueError, etree.XMLSyntaxError, zipfile.BadZipFile) as exc:
                 errors.append({'file':name, 'message':str(exc)})
         return {'links':links,'errors':errors}
@@ -318,7 +417,9 @@ class Workspace:
         report = self.execute(payload, False)
         if report['errors']: raise ValueError('Resolve preview errors before checking links.')
         links = []
-        for path in (self.root / 'result').rglob('*.docx'):
+        for path in result_dir.rglob('*'):
+            if not path.is_file() or path.suffix.lower() not in updater.SUPPORTED_EXTENSIONS:
+                continue
             links.extend({'file':str(path.relative_to(self.root / 'result')), **link} for link in session_tools.inspect_document(path))
         return {'links':session_tools.check_links(links)}
 
@@ -376,7 +477,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(content)))
         self.send_header('Cache-Control', 'no-store')
         if filename:
-            self.send_header('Content-Disposition', "attachment; filename=updated-documents.zip; filename*=UTF-8''" + quote(filename, safe=''))
+            self.send_header('Content-Disposition', "attachment; filename=download" + Path(filename).suffix + "; filename*=UTF-8''" + quote(filename, safe=''))
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
         self.end_headers()
@@ -394,6 +495,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized(self.path.startswith('/api/')):
             return self.send(403, {'error': 'This app only accepts requests from its own local window.'})
+        if self.path.startswith('/source/'):
+            with self.server.lock:
+                ws = self.server.workspace
+                name = ws.source_links.get(self.path.removeprefix('/source/'))
+                if not name or name not in ws.uploaded:
+                    return self.send(404, {'error': 'Choose the folder again to access this document.'})
+                content = (ws.root / 'source' / name).read_bytes()
+            return self.send(200, content,
+                             ('application/vnd.openxmlformats-officedocument.presentationml.presentation'
+                              if Path(name).suffix.lower() == '.pptx' else
+                              'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+                             Path(name).name)
         if self.path.startswith('/download/'):
             ws = self.server.workspace
             key = self.path.removeprefix('/download/')
@@ -439,6 +552,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = ws.upload(payload.get('path'), payload.get('data'))
                 elif self.path == '/api/import':
                     result = import_table(payload.get('filename', ''), payload.get('content'))
+                elif self.path == '/api/detect-old-fields':
+                    result = ws.detect_old_fields(payload)
                 elif self.path == '/api/discover-links':
                     result = ws.discover(payload)
                 elif self.path == '/api/check-links':
